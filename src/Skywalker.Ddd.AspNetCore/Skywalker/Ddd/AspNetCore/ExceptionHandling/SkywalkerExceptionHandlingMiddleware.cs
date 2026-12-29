@@ -125,13 +125,13 @@ public class SkywalkerExceptionHandlingMiddleware
     /// <summary>
     /// Checks if response wrapping should be skipped based on the x-wrap-result header.
     /// </summary>
-    private static bool ShouldSkipWrapping(HttpContext context)
+    internal static bool ShouldSkipWrapping(HttpContext context)
     {
         var wrapHeader = context.Request.Headers["x-wrap-result"];
         return bool.FalseString.Equals(wrapHeader, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static System.Net.HttpStatusCode GetStatusCode(Exception exception)
+    internal static System.Net.HttpStatusCode GetStatusCode(Exception exception)
     {
         return exception switch
         {
@@ -139,6 +139,7 @@ public class SkywalkerExceptionHandlingMiddleware
             EntityNotFoundException => System.Net.HttpStatusCode.NotFound,
             SkywalkerValidationException => System.Net.HttpStatusCode.BadRequest,
             IHasHttpStatusCode hasStatusCode => hasStatusCode.HttpStatusCode,
+            UnauthorizedAccessException => System.Net.HttpStatusCode.Unauthorized,
             _ => System.Net.HttpStatusCode.InternalServerError
         };
     }

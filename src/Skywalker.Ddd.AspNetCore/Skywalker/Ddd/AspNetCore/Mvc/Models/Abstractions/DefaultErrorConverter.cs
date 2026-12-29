@@ -11,37 +11,16 @@ internal class DefaultErrorConverter(ResponseWrapperOptions options) : IExceptio
 
     public Error Convert(Exception exception)
     {
-        var errorInfo = CreateErrorInfoWithoutCode(exception);
-
-        return errorInfo;
-    }
-
-    private Error CreateErrorInfoWithoutCode(Exception exception)
-    {
+        var code = (exception as IHasErrorCode)?.Code ?? HttpStatusCode.InternalServerError.ToString();
         if (options.SendAllExceptionsToClients)
         {
-            return CreateDetailedErrorInfoFromException(exception);
+            var detailBuilder = new StringBuilder();
+            AddExceptionToDetails(exception, detailBuilder);
+            return new Error(code, exception.Message, detailBuilder.ToString());
         }
-        if (exception is UserFriendlyException friendlyException)
-        {
-            return new Error(friendlyException.Code ?? HttpStatusCode.InternalServerError.ToString(), friendlyException.Message);
-        }
-        return new Error(HttpStatusCode.InternalServerError.ToString(), "Internal Server Error");
-    }
 
-    private static Error CreateDetailedErrorInfoFromException(Exception exception)
-    {
-        var detailBuilder = new StringBuilder();
-
-        AddExceptionToDetails(exception, detailBuilder);
-        var code = HttpStatusCode.InternalServerError.ToString();
-        if (exception is UserFriendlyException friendlyException)
-        {
-            code = friendlyException.Code ?? HttpStatusCode.InternalServerError.ToString();
-        }
-        var errorInfo = new Error(code!, exception.Message, detailBuilder.ToString());
-
-        return errorInfo;
+        var message = exception is UserFriendlyException ? exception.Message : "Internal Server Error";
+        return new Error(code, message);
     }
 
     private static void AddExceptionToDetails(Exception exception, StringBuilder detailBuilder)

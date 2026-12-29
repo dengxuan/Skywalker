@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.Logging;
+using Skywalker.Ddd.AspNetCore.ExceptionHandling;
 using Skywalker.Ddd.AspNetCore.Mvc.Models.Abstractions;
 using Skywalker.Ddd.AspNetCore.Mvc.Results;
 
@@ -33,10 +34,17 @@ public class ExceptionFilter(IErrorBuilder errorBuilder, ResponseWrapperOptions 
             return;
         }
 
-        context.Result = new ObjectResult(new AjaxResponse(errorBuilder.BuildForException(context.Exception)));
+        var error = errorBuilder.BuildForException(context.Exception);
+        var statusCode = SkywalkerExceptionHandlingMiddleware.GetStatusCode(context.Exception);
+        if (SkywalkerExceptionHandlingMiddleware.ShouldSkipWrapping(context.HttpContext))
+        {
+            context.Result = new ObjectResult(error) { StatusCode = (int)statusCode };
+            return;
+        }
 
+        var unauthorized = statusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
+        context.Result = new ObjectResult(new AjaxResponse(error, unauthorized));
         context.HttpContext.Response.Headers["x-wrap-result"] = bool.TrueString;
-        /* Handled! */
         context.HttpContext.Response.StatusCode = (int)HttpStatusCode.OK;
     }
 }

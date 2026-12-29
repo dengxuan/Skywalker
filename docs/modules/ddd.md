@@ -956,7 +956,13 @@ builder.Services.AddSkywalker()
 app.UseSkywalker();
 ```
 
-> **说明**：`AddAspNetCore()` 包含异常处理和响应包装的注册；`UseSkywalker()` 启用异常捕获中间件和工作单元中间件。
+`AddAspNetCore()` 注册异常处理和响应包装服务。`UseSkywalker()` 启用异常捕获中间件和工作单元中间件。工作单元中间件仅覆盖 MVC 控制器端点。Minimal API 处理程序使用仓储时，需通过 `IUnitOfWorkManager` 显式开启工作单元。
+
+### 控制器异常响应
+
+默认启用错误包装时，控制器抛出 `AuthorizationException` 会返回 HTTP 200，响应中的 `success` 为 `false`，`unAuthorizedRequest` 为 `true`，`error.code` 默认为 `Skywalker:Authorization`。
+
+如果客户端需要直接按 HTTP 状态码处理错误，可发送请求头 `x-wrap-result: false`。此时同一个异常返回 HTTP 403，错误码位于响应顶层的 `code` 字段。实现 `IHasErrorCode` 的异常会保留业务错误码，默认仍隐藏内部异常详情。
 
 ---
 
