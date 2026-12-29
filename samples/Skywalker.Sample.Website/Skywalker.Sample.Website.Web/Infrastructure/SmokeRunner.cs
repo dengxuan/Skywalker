@@ -59,18 +59,20 @@ public static class SmokeRunner
         }
 
         // 2b. AjaxResponse 信封：不带 x-wrap-result:false 时错误响应被包装为 200 + 信封
-        using (var wrappedClient = new HttpClient { BaseAddress = new Uri(baseAddress) })
-        {
-            var wrapped = await wrappedClient.PostAsJsonAsync("/api/members/register", new RegisterMemberInput("bad", "1", ""));
-            Ensure(wrapped.StatusCode == HttpStatusCode.OK && wrapped.Headers.Contains("x-wrap-result"),
-                "error wrapped as AjaxResponse envelope by default");
-        }
+        using var wrappedClient = new HttpClient { BaseAddress = new Uri(baseAddress) };
+        var wrapped = await wrappedClient.PostAsJsonAsync("/api/members/register", new RegisterMemberInput("bad", "1", ""));
+        var wrappedBody = await wrapped.Content.ReadFromJsonAsync<JsonElement>();
+        Ensure(wrapped.StatusCode == HttpStatusCode.OK && wrapped.Headers.Contains("x-wrap-result")
+               && !wrappedBody.GetProperty("success").GetBoolean()
+               && wrappedBody.GetProperty("error").GetProperty("code").GetString() == "Skywalker:Validation",
+            "error wrapped as AjaxResponse envelope by default");
 
-        // 3. 会员注册：非法输入 → ExceptionFilter 包装为 AjaxResponse（success=false）
+        // 3. 关闭包装时，非法输入返回 HTTP 400 和原始错误码
         var badRegister = await client.PostAsJsonAsync("/api/members/register", new RegisterMemberInput("not-an-email", "123", ""));
         var badBody = await badRegister.Content.ReadFromJsonAsync<JsonElement>();
-        Ensure(!badBody.GetProperty("success").GetBoolean() && badBody.GetProperty("error").ValueKind == JsonValueKind.Object,
-            "invalid register rejected via validation envelope");
+        Ensure(badRegister.StatusCode == HttpStatusCode.BadRequest && !badRegister.Headers.Contains("x-wrap-result")
+               && badBody.GetProperty("code").GetString() == "Skywalker:Validation",
+            "invalid registration returns the raw validation error");
 
         // 4. 会员注册：合法 → 事件处理器发验证码短信 + 验证邮件
         var register = await client.PostAsJsonAsync("/api/members/register", new RegisterMemberInput("alice@example.com", "+8613800000000", "Alice"));
@@ -94,14 +96,19 @@ public static class SmokeRunner
         var products2 = await client.GetFromJsonAsync<JsonElement>("/api/products");
         Ensure(products2.GetArrayLength() == 2, "product list cached");
 
-        // 6. 权限：匿名改价 → AuthorizationException 信封（unAuthorizedRequest=true）；admin 角色改价 → 成功
+        // 6. 权限：匿名改价在两种响应格式下都保留授权错误码，admin 角色改价成功
         var denied = await client.PutAsJsonAsync($"/api/products/{DataSeeder.KeyboardId}/price", new UpdatePriceInput(499m));
-        var deniedRaw = await denied.Content.ReadAsStringAsync();
-        var deniedBody = JsonSerializer.Deserialize<JsonElement>(deniedRaw);
-        // 当前 ExceptionFilter 的错误转换只保留 UserFriendlyException 的 code，其余 masked；断言信封语义
-        Ensure(!deniedBody.GetProperty("success").GetBoolean()
-               && deniedBody.GetProperty("error").ValueKind == JsonValueKind.Object,
-            $"anonymous price update denied (actual: {deniedRaw})");
+        var deniedBody = await denied.Content.ReadFromJsonAsync<JsonElement>();
+        Ensure(denied.StatusCode == HttpStatusCode.Forbidden
+               && deniedBody.GetProperty("code").GetString() == "Skywalker:Authorization",
+            "anonymous price update returns the raw authorization error");
+
+        var wrappedDenied = await wrappedClient.PutAsJsonAsync($"/api/products/{DataSeeder.KeyboardId}/price", new UpdatePriceInput(499m));
+        var wrappedDeniedBody = await wrappedDenied.Content.ReadFromJsonAsync<JsonElement>();
+        Ensure(wrappedDenied.StatusCode == HttpStatusCode.OK && !wrappedDeniedBody.GetProperty("success").GetBoolean()
+               && wrappedDeniedBody.GetProperty("unAuthorizedRequest").GetBoolean()
+               && wrappedDeniedBody.GetProperty("error").GetProperty("code").GetString() == "Skywalker:Authorization",
+            "wrapped authorization error flags unauthorized requests");
 
         using (var request = new HttpRequestMessage(HttpMethod.Put, $"/api/products/{DataSeeder.KeyboardId}/price"))
         {
